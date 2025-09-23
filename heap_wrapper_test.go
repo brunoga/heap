@@ -1,0 +1,189 @@
+package heap
+
+import (
+	"container/heap"
+	"testing"
+)
+
+func TestHeapWrapper_StdLibCompatibility(t *testing.T) {
+	// Create a wrapper around our type-safe heap
+	hw := NewHeapWrapper(func(i, j int) bool { return i < j })
+
+	// Test using standard library functions
+	heap.Push(hw, 3)
+	heap.Push(hw, 1)
+	heap.Push(hw, 4)
+	heap.Push(hw, 2)
+
+	if hw.Len() != 4 {
+		t.Fatalf("expected length 4, got %d", hw.Len())
+	}
+
+	// Pop using standard library function
+	min := heap.Pop(hw).(int)
+	if min != 1 {
+		t.Fatalf("expected 1, got %d", min)
+	}
+
+	min = heap.Pop(hw).(int)
+	if min != 2 {
+		t.Fatalf("expected 2, got %d", min)
+	}
+
+	min = heap.Pop(hw).(int)
+	if min != 3 {
+		t.Fatalf("expected 3, got %d", min)
+	}
+
+	min = heap.Pop(hw).(int)
+	if min != 4 {
+		t.Fatalf("expected 4, got %d", min)
+	}
+}
+
+func TestHeapWrapper_EmbeddedMethods(t *testing.T) {
+	// Create a wrapper and use embedded heap methods
+	hw := NewHeapWrapper(func(i, j int) bool { return i < j })
+
+	// Use embedded heap methods directly
+	hw.Heap.Push(3)
+	hw.Heap.Push(1)
+	hw.Heap.Push(4)
+	hw.Heap.Push(2)
+
+	if hw.Len() != 4 {
+		t.Fatalf("expected length 4, got %d", hw.Len())
+	}
+
+	// Peek without removing
+	min := hw.Heap.Peek()
+	if min != 1 {
+		t.Fatalf("expected 1, got %d", min)
+	}
+
+	// Pop using embedded heap method
+	min = hw.Heap.Pop()
+	if min != 1 {
+		t.Fatalf("expected 1, got %d", min)
+	}
+
+	min = hw.Heap.Pop()
+	if min != 2 {
+		t.Fatalf("expected 2, got %d", min)
+	}
+}
+
+func TestHeapWrapper_MixedUsage(t *testing.T) {
+	// Test mixing standard library and embedded heap methods
+	hw := NewHeapWrapper(func(i, j int) bool { return i < j })
+
+	// Push using embedded heap method
+	hw.Heap.Push(5)
+	hw.Heap.Push(2)
+
+	// Push using standard library
+	heap.Push(hw, 8)
+	heap.Push(hw, 1)
+
+	if hw.Len() != 4 {
+		t.Fatalf("expected length 4, got %d", hw.Len())
+	}
+
+	// Pop using standard library
+	min := heap.Pop(hw).(int)
+	if min != 1 {
+		t.Fatalf("expected 1, got %d", min)
+	}
+
+	// Pop using embedded heap method
+	min = hw.Heap.Pop()
+	if min != 2 {
+		t.Fatalf("expected 2, got %d", min)
+	}
+}
+
+func TestHeapWrapper_WrapExistingHeap(t *testing.T) {
+	// Create a regular type-safe heap
+	h := NewHeap(func(i, j int) bool { return i < j })
+	h.Push(3)
+	h.Push(1)
+	h.Push(2)
+
+	// Wrap it
+	hw := WrapHeap(h)
+
+	// Now we can use standard library functions
+	heap.Push(hw, 0)
+
+	min := heap.Pop(hw).(int)
+	if min != 0 {
+		t.Fatalf("expected 0, got %d", min)
+	}
+
+	min = hw.Heap.Pop()
+	if min != 1 {
+		t.Fatalf("expected 1, got %d", min)
+	}
+}
+
+func TestHeapWrapper_Fix(t *testing.T) {
+	hw := NewHeapWrapper(func(i, j int) bool { return i < j })
+
+	heap.Push(hw, 3)
+	heap.Push(hw, 1)
+	heap.Push(hw, 4)
+	heap.Push(hw, 2)
+
+	// Manually change a value (this breaks heap property)
+	hw.data[0] = 10
+
+	// Fix the heap
+	hw.Fix(0)
+
+	// Verify heap property is restored
+	min := heap.Pop(hw).(int)
+	if min != 2 {
+		t.Fatalf("expected 2, got %d", min)
+	}
+}
+
+func TestHeapWrapper_Remove(t *testing.T) {
+	hw := NewHeapWrapper(func(i, j int) bool { return i < j })
+
+	heap.Push(hw, 3)
+	heap.Push(hw, 1)
+	heap.Push(hw, 4)
+	heap.Push(hw, 2)
+
+	// Remove element at index 1
+	removed := hw.Remove(1)
+
+	if hw.Len() != 3 {
+		t.Fatalf("expected length 3, got %d", hw.Len())
+	}
+
+	// Verify the minimum is still correct
+	min := heap.Pop(hw).(int)
+	if min != 1 {
+		t.Fatalf("expected 1, got %d", min)
+	}
+
+	// The removed element should be one of the original values
+	validValues := map[int]bool{1: true, 2: true, 3: true, 4: true}
+	if !validValues[removed] {
+		t.Fatalf("removed value %d is not valid", removed)
+	}
+}
+
+func TestHeapWrapper_InvalidTypeAssertion(t *testing.T) {
+	hw := NewHeapWrapper(func(i, j int) bool { return i < j })
+
+	defer func() {
+		if r := recover(); r == nil {
+			t.Fatalf("expected panic on invalid type assertion")
+		}
+	}()
+
+	// This should panic due to type assertion failure
+	heap.Push(hw, "string") // Pushing string to int heap
+}
