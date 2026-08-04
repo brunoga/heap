@@ -219,6 +219,34 @@ func TestHeapWrapper_DirectAndStdLibPushInterop(t *testing.T) {
 	}
 }
 
+func TestHeapWrapper_Init(t *testing.T) {
+	hw := NewHeapWrapper(func(i, j int) bool { return i < j })
+
+	// Populate the backing slice out of order, as if it had been built
+	// elsewhere, then let Init establish the heap property.
+	hw.data = []int{5, 3, 9, 1, 7}
+	hw.Init()
+
+	expected := []int{1, 3, 5, 7, 9}
+	for i, exp := range expected {
+		if got := heap.Pop(hw).(int); got != exp {
+			t.Fatalf("pop %d: expected %d, got %d", i, exp, got)
+		}
+	}
+}
+
+func TestHeapWrapper_PopOnEmpty(t *testing.T) {
+	hw := NewHeapWrapper(func(i, j int) bool { return i < j })
+
+	defer func() {
+		if r := recover(); r == nil {
+			t.Fatalf("expected panic popping from an empty wrapper")
+		}
+	}()
+
+	hw.Pop()
+}
+
 func TestHeapWrapper_PopReleasesElements(t *testing.T) {
 	values := []int{3, 1, 4, 2}
 
