@@ -21,7 +21,13 @@ type Heap[T any] struct {
 //
 //	minHeap := NewHeap(func(a, b int) bool { return a < b })
 //	maxHeap := NewHeap(func(a, b int) bool { return a > b })
+//
+// Panics if lessFunc is nil, since a heap has no meaningful ordering without it.
 func NewHeap[T any](lessFunc func(i, j T) bool) *Heap[T] {
+	if lessFunc == nil {
+		panic("heap: lessFunc cannot be nil")
+	}
+
 	return &Heap[T]{
 		data:     make([]T, 0),
 		lessFunc: lessFunc,
