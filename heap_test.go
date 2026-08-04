@@ -60,6 +60,28 @@ func TestHeap_EmptyPop(t *testing.T) {
 	h.Pop()
 }
 
+// Pop must not leave the removed element referenced by the backing array. The
+// slot survives the reslice, so anything left there stays reachable for as long
+// as the heap does.
+func TestHeap_PopReleasesElements(t *testing.T) {
+	values := []int{3, 1, 4, 2}
+
+	h := NewHeap(func(i, j *int) bool { return *i < *j })
+	for i := range values {
+		h.Push(&values[i])
+	}
+
+	for h.Len() > 0 {
+		h.Pop()
+	}
+
+	for i, item := range h.data[:cap(h.data)] {
+		if item != nil {
+			t.Errorf("backing array slot %d still references a popped element", i)
+		}
+	}
+}
+
 func TestHeap_EmptyPeek(t *testing.T) {
 	h := NewHeap(func(i, j int) bool { return i < j })
 

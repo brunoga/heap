@@ -60,6 +60,10 @@ func (hw *HeapWrapper[T]) Pop() any {
 	old := hw.data
 	n := len(old)
 	item := old[n-1]
+	// Clear the vacated slot before shrinking so the removed element is not
+	// kept alive by the backing array. See Heap.Pop for the same reasoning.
+	var zero T
+	old[n-1] = zero
 	hw.data = old[0 : n-1]
 	return item
 }

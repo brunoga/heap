@@ -175,6 +175,27 @@ func TestHeapWrapper_Remove(t *testing.T) {
 	}
 }
 
+// The interface Pop has the same obligation as Heap.Pop: clear the slot it
+// gives up so the removed element is not pinned by the backing array.
+func TestHeapWrapper_PopReleasesElements(t *testing.T) {
+	values := []int{3, 1, 4, 2}
+
+	hw := NewHeapWrapper(func(i, j *int) bool { return *i < *j })
+	for i := range values {
+		heap.Push(hw, &values[i])
+	}
+
+	for hw.Len() > 0 {
+		heap.Pop(hw)
+	}
+
+	for i, item := range hw.data[:cap(hw.data)] {
+		if item != nil {
+			t.Errorf("backing array slot %d still references a popped element", i)
+		}
+	}
+}
+
 func TestHeapWrapper_InvalidTypeAssertion(t *testing.T) {
 	hw := NewHeapWrapper(func(i, j int) bool { return i < j })
 
