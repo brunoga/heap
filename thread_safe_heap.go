@@ -20,8 +20,14 @@ type ThreadSafeHeap[T any] struct {
 
 // NewThreadSafeHeap creates a new thread-safe heap with the given comparison function.
 func NewThreadSafeHeap[T any](lessFunc func(i, j T) bool) *ThreadSafeHeap[T] {
+	return NewThreadSafeHeapWithCapacity(lessFunc, 0)
+}
+
+// NewThreadSafeHeapWithCapacity creates a new thread-safe heap with room
+// preallocated for at least capacity elements. See NewHeapWithCapacity.
+func NewThreadSafeHeapWithCapacity[T any](lessFunc func(i, j T) bool, capacity int) *ThreadSafeHeap[T] {
 	return &ThreadSafeHeap[T]{
-		heap: NewHeap(lessFunc),
+		heap: NewHeapWithCapacity(lessFunc, capacity),
 	}
 }
 

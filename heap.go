@@ -24,12 +24,29 @@ type Heap[T any] struct {
 //
 // Panics if lessFunc is nil, since a heap has no meaningful ordering without it.
 func NewHeap[T any](lessFunc func(i, j T) bool) *Heap[T] {
+	return NewHeapWithCapacity(lessFunc, 0)
+}
+
+// NewHeapWithCapacity creates a new heap like NewHeap, with room preallocated
+// for at least capacity elements. Use it when the eventual size is roughly
+// known: growing from empty reallocates and copies the backing array a
+// logarithmic number of times, which this avoids.
+//
+// Example:
+//
+//	h := NewHeapWithCapacity(func(a, b int) bool { return a < b }, len(items))
+//
+// Panics if lessFunc is nil or capacity is negative.
+func NewHeapWithCapacity[T any](lessFunc func(i, j T) bool, capacity int) *Heap[T] {
 	if lessFunc == nil {
 		panic("heap: lessFunc cannot be nil")
 	}
+	if capacity < 0 {
+		panic("heap: capacity cannot be negative")
+	}
 
 	return &Heap[T]{
-		data:     make([]T, 0),
+		data:     make([]T, 0, capacity),
 		lessFunc: lessFunc,
 	}
 }
