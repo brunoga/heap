@@ -45,8 +45,14 @@ func (h *Heap[T]) Pop() T {
 
 	item := h.data[0]
 	// Move last element to root and shrink slice
-	h.data[0] = h.data[len(h.data)-1]
-	h.data = h.data[:len(h.data)-1]
+	last := len(h.data) - 1
+	h.data[0] = h.data[last]
+	// Clear the vacated slot before shrinking. It stays part of the backing
+	// array, so leaving it populated would keep whatever it references alive
+	// for as long as the heap itself does.
+	var zero T
+	h.data[last] = zero
+	h.data = h.data[:last]
 	// Restore heap property by bubbling down (only if heap is not empty)
 	if len(h.data) > 0 {
 		h.down(0)
