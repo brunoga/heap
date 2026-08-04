@@ -33,7 +33,13 @@ func NewHeapWrapper[T any](lessFunc func(i, j T) bool) *HeapWrapper[T] {
 }
 
 // WrapHeap wraps an existing type-safe heap to implement heap.Interface.
+//
+// Panics if h is nil.
 func WrapHeap[T any](h *Heap[T]) *HeapWrapper[T] {
+	if h == nil {
+		panic("heap_wrapper: heap cannot be nil")
+	}
+
 	return &HeapWrapper[T]{Heap: h}
 }
 

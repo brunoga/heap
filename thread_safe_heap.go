@@ -28,7 +28,13 @@ func NewThreadSafeHeap[T any](lessFunc func(i, j T) bool) *ThreadSafeHeap[T] {
 // WrapHeapThreadSafe wraps an existing heap to make it thread-safe.
 // Note: After wrapping, the original heap should not be used directly
 // to avoid race conditions.
+//
+// Panics if h is nil.
 func WrapHeapThreadSafe[T any](h *Heap[T]) *ThreadSafeHeap[T] {
+	if h == nil {
+		panic("heap: heap cannot be nil")
+	}
+
 	tsh := &ThreadSafeHeap[T]{
 		heap: h,
 	}

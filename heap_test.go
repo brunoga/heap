@@ -60,6 +60,40 @@ func TestHeap_EmptyPop(t *testing.T) {
 	h.Pop()
 }
 
+// A nil lessFunc used to surface as a nil pointer dereference from inside up(),
+// on the first Push rather than at the call site that got it wrong.
+func TestHeap_NilLessFunc(t *testing.T) {
+	defer func() {
+		if r := recover(); r == nil {
+			t.Fatalf("expected panic on nil lessFunc")
+		}
+	}()
+
+	NewHeap[int](nil)
+}
+
+func TestHeap_NilHeapWrapping(t *testing.T) {
+	t.Run("WrapHeap", func(t *testing.T) {
+		defer func() {
+			if r := recover(); r == nil {
+				t.Fatalf("expected panic wrapping a nil heap")
+			}
+		}()
+
+		WrapHeap[int](nil)
+	})
+
+	t.Run("WrapHeapThreadSafe", func(t *testing.T) {
+		defer func() {
+			if r := recover(); r == nil {
+				t.Fatalf("expected panic wrapping a nil heap")
+			}
+		}()
+
+		WrapHeapThreadSafe[int](nil)
+	})
+}
+
 // Pop must not leave the removed element referenced by the backing array. The
 // slot survives the reslice, so anything left there stays reachable for as long
 // as the heap does.
