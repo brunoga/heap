@@ -177,6 +177,48 @@ func TestHeapWrapper_Remove(t *testing.T) {
 
 // The interface Pop has the same obligation as Heap.Pop: clear the slot it
 // gives up so the removed element is not pinned by the backing array.
+// hw.Push resolves to the heap.Interface method rather than the embedded
+// type-safe one, so it has to leave a valid heap behind on its own.
+func TestHeapWrapper_DirectPushKeepsHeapValid(t *testing.T) {
+	hw := NewHeapWrapper(func(i, j int) bool { return i < j })
+
+	hw.Push(5)
+	hw.Push(1)
+	hw.Push(3)
+
+	if hw.Len() != 3 {
+		t.Fatalf("expected length 3, got %d", hw.Len())
+	}
+	if min := hw.Heap.Peek(); min != 1 {
+		t.Fatalf("expected min 1, got %d", min)
+	}
+
+	expected := []int{1, 3, 5}
+	for i, exp := range expected {
+		if got := hw.Heap.Pop(); got != exp {
+			t.Fatalf("pop %d: expected %d, got %d", i, exp, got)
+		}
+	}
+}
+
+// Pushing through the interface method and through container/heap must be
+// interchangeable.
+func TestHeapWrapper_DirectAndStdLibPushInterop(t *testing.T) {
+	hw := NewHeapWrapper(func(i, j int) bool { return i < j })
+
+	hw.Push(7)
+	heap.Push(hw, 2)
+	hw.Push(9)
+	heap.Push(hw, 4)
+
+	expected := []int{2, 4, 7, 9}
+	for i, exp := range expected {
+		if got := heap.Pop(hw).(int); got != exp {
+			t.Fatalf("pop %d: expected %d, got %d", i, exp, got)
+		}
+	}
+}
+
 func TestHeapWrapper_PopReleasesElements(t *testing.T) {
 	values := []int{3, 1, 4, 2}
 
