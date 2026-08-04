@@ -4,10 +4,12 @@ A high-performance, generic heap implementation that provides type safety, threa
 
 ## Features
 
-- **Type Safety**: Generic implementation using Go 1.18+ generics - no more `interface{}` or type assertions
+- **Type Safety**: Generic implementation using Go generics - no more `interface{}` or type assertions
 - **Flexible Ordering**: Support for both min-heap and max-heap through custom comparison functions
 - **Thread Safety**: Optional thread-safe version with optimized read operations
 - **Standard Library Compatibility**: Wrapper for seamless integration with `container/heap`
+- **Panic-Free Access**: `TryPop`/`TryPeek` on both heap types for when the heap may be empty
+- **Preallocation**: `NewHeapWithCapacity` avoids the repeated regrowth of filling from empty
 
 ## Installation
 
@@ -85,25 +87,33 @@ fmt.Println(task.Name) // Output: "High priority"
 
 #### Constructor
 - `NewHeap[T](lessFunc func(T, T) bool) *Heap[T]` - Creates a new heap with custom comparison function
+- `NewHeapWithCapacity[T](lessFunc func(T, T) bool, capacity int) *Heap[T]` - Same, with room preallocated for `capacity` elements
+
+Both panic if `lessFunc` is nil, since a heap has no ordering without one.
 
 #### Methods
 - `Push(item T)` - Add an element (O(log n))
-- `Pop() T` - Remove and return the root element (O(log n))
-- `Peek() T` - Return the root element without removing it (O(1))
+- `Pop() T` - Remove and return the root element, panics if empty (O(log n))
+- `Peek() T` - Return the root element without removing it, panics if empty (O(1))
+- `TryPop() (T, bool)` - Pop that reports emptiness instead of panicking (O(log n))
+- `TryPeek() (T, bool)` - Peek that reports emptiness instead of panicking (O(1))
 - `Len() int` - Return the number of elements (O(1))
+- `IsEmpty() bool` - Report whether the heap has no elements (O(1))
+- `Clear()` - Remove every element, keeping the allocated capacity (O(n))
+
+`Pop` and `Clear` zero the slots they give up, so a heap of pointers does not
+keep popped elements alive through its backing array.
 
 ### Thread-Safe Heap (`heap.ThreadSafeHeap[T]`)
 
-All methods from `Heap[T]` plus:
+Same API as `Heap[T]`, with every operation guarded, plus:
 
 #### Constructor
 - `NewThreadSafeHeap[T](lessFunc func(T, T) bool) *ThreadSafeHeap[T]`
+- `NewThreadSafeHeapWithCapacity[T](lessFunc func(T, T) bool, capacity int) *ThreadSafeHeap[T]`
 - `WrapHeapThreadSafe[T](h *Heap[T]) *ThreadSafeHeap[T]`
 
 #### Additional Methods
-- `IsEmpty() bool` - Check if heap is empty (lock-free)
-- `TryPop() (T, bool)` - Safe pop that won't panic on empty heap
-- `TryPeek() (T, bool)` - Safe peek that won't panic on empty heap
 - `WithLock(fn func(*Heap[T]))` - Execute function with exclusive access
 - `WithRLock(fn func(*Heap[T]))` - Execute function with read-only access
 
@@ -114,44 +124,104 @@ All methods from `Heap[T]` plus:
 - `WrapHeap[T](h *Heap[T]) *HeapWrapper[T]`
 
 #### Usage with `container/heap`
+
+Both packages are called `heap`, so one of them has to be aliased:
+
 ```go
-import "container/heap"
+import (
+    stdheap "container/heap"
+
+    "github.com/brunoga/heap"
+)
 
 hw := heap.NewHeapWrapper(func(a, b int) bool { return a < b })
 
 // Use standard library functions
-heap.Push(hw, 42)
-min := heap.Pop(hw).(int)
+stdheap.Push(hw, 42)
+min := stdheap.Pop(hw).(int)
 
-// Or use embedded heap methods (faster)
+// Or use embedded heap methods (faster, and no type assertion)
 hw.Heap.Push(42)
 min := hw.Heap.Pop()
 ```
 
+#### A note on `Push` and `Pop`
+
+`heap.Interface` requires `Push(any)` and `Pop() any`, and those shadow the
+type-safe `Push`/`Pop` of the embedded `Heap[T]`. So `hw.Push(x)` and `hw.Pop()`
+resolve to the interface methods, not the ones you might expect:
+
+- `hw.Push(x)` is safe. It restores the heap property itself, so it behaves the
+  same as `stdheap.Push(hw, x)` and `hw.Heap.Push(x)`.
+- **`hw.Pop()` is not what you want.** As a `heap.Interface` method it must
+  remove the *last* element, because `container/heap` swaps the minimum into
+  that slot before calling it. On its own it returns the wrong element. Use
+  `stdheap.Pop(hw)` or `hw.Heap.Pop()` to remove the minimum.
+
 ## Performance
 
-### Benchmarks (Intel i9-9980HK @ 2.40GHz)
+### Benchmarks
 
-| Operation | Regular Heap | Thread-Safe Heap | HeapWrapper (Embedded) | HeapWrapper (StdLib) |
-|-----------|--------------|-------------------|------------------------|----------------------|
-| Push      | 14.50 ns/op  | 34.13 ns/op       | 71.05 ns/op           | 137.3 ns/op          |
-| Pop       | 136.7 ns/op  | 148.5 ns/op       | Similar to Regular    | Similar to Regular   |
-| Read Ops  | 0.5 ns/op    | 13.50 ns/op       | 0.5 ns/op             | 0.5 ns/op            |
+Median of 3 runs, `go1.26`, Intel Core Ultra 9 285K. Reproduce with
+`go test -bench . -benchmem`; treat these as indicative, not as a spec.
+
+| Benchmark                            | Regular Heap | Thread-Safe Heap |
+|--------------------------------------|--------------|------------------|
+| `Push`                               | 10.8 ns/op   | 35.8 ns/op       |
+| `Pop`                                | 72.1 ns/op   | 85.2 ns/op       |
+| `Mixed` (push, pop over 1000)        | 13.3 ns/op   | 55.7 ns/op       |
+| `ReadOps` (`Len`+`IsEmpty`+`TryPeek`) | —           | 10.3 ns/op       |
+
+`HeapWrapper` mixed push/pop over 1000 elements:
+
+| Access path                    | Time       | Allocations       |
+|--------------------------------|------------|-------------------|
+| Embedded (`hw.Heap.Push/Pop`)  | 45.5 ns/op | 0 B/op, 0 allocs  |
+| Standard library (`stdheap.*`) | 90.4 ns/op | 16 B/op, 1 alloc  |
+
+Filling a 1000-element heap:
+
+| Constructor              | Time        | Allocations           |
+|--------------------------|-------------|-----------------------|
+| `NewHeap`                | 6489 ns/op  | 25208 B/op, 12 allocs |
+| `NewHeapWithCapacity`    | 3495 ns/op  | 8192 B/op, 1 alloc    |
 
 ### Performance Guidelines
 
 1. **Single-threaded applications**: Use `Heap[T]` for best performance
 2. **Multi-threaded applications**: Use `ThreadSafeHeap[T]` (reasonable overhead)
-3. **Standard library integration**: Use `HeapWrapper[T]` with embedded methods
-4. **Avoid**: `HeapWrapper[T]` with standard library functions (significant overhead)
+3. **Known size up front**: Use `NewHeapWithCapacity` - roughly 2x faster to fill and one allocation instead of twelve
+4. **Standard library integration**: Use `HeapWrapper[T]` with embedded methods
+5. **Avoid**: `HeapWrapper[T]` with standard library functions - roughly 2x slower, and boxing each element into `any` costs an allocation per push
 
 ## Thread Safety
 
 The `ThreadSafeHeap[T]` implementation uses optimized RWMutex with several performance enhancements:
 
-- **Cached Length**: `Len()` and `IsEmpty()` operations are lock-free
+- **Cached Length**: `Len()` and `IsEmpty()` read an atomic counter, so they take no lock
 - **Read-Write Locks**: Multiple concurrent readers, exclusive writers
 - **Optimized for Read-Heavy Workloads**: Significant performance improvements for frequent size checks
+
+Because `Len()` and `IsEmpty()` take no lock, their answer is a snapshot that
+another goroutine can invalidate before you act on it. This is fine for metrics
+and logging, but do not branch on it:
+
+```go
+// Wrong: the heap can be emptied between the check and the pop.
+if !tsh.IsEmpty() {
+    v := tsh.Pop() // may panic
+}
+
+// Right:
+if v, ok := tsh.TryPop(); ok {
+    // ...
+}
+
+// Or, when several operations need one consistent view:
+tsh.WithLock(func(h *heap.Heap[int]) {
+    // ...
+})
+```
 
 ### Concurrent Usage Example
 
@@ -166,10 +236,13 @@ go func() {
 }()
 
 go func() {
-    for {
+    for range 1000 {
         if val, ok := tsh.TryPop(); ok {
             fmt.Println("Processed:", val)
+            continue
         }
+        // Nothing queued yet. Back off rather than spinning on the heap.
+        time.Sleep(time.Millisecond)
     }
 }()
 ```
@@ -194,9 +267,13 @@ jobQueue.Push(Job{1, 5, "Medium priority task"})
 jobQueue.Push(Job{2, 10, "High priority task"})
 jobQueue.Push(Job{3, 1, "Low priority task"})
 
-// Process jobs in priority order
-for !jobQueue.IsEmpty() {
-    job := jobQueue.Pop()
+// Process jobs in priority order. TryPop rather than IsEmpty + Pop, so a
+// concurrent consumer emptying the queue cannot turn this into a panic.
+for {
+    job, ok := jobQueue.TryPop()
+    if !ok {
+        break
+    }
     fmt.Printf("Processing job %d: %s\n", job.ID, job.Task)
 }
 ```
@@ -233,6 +310,13 @@ Run the test suite:
 go test -v
 ```
 
+The thread-safe heap is exercised concurrently, so run it under the race
+detector as well:
+
+```bash
+go test -race
+```
+
 Run benchmarks:
 
 ```bash
@@ -241,7 +325,7 @@ go test -bench=. -benchmem
 
 ## Requirements
 
-- Go 1.18 or later (for generics support)
+- Go 1.25 or later (see `go.mod`)
 
 ## Contributing
 
