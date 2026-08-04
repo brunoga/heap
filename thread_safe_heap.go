@@ -120,6 +120,16 @@ func (tsh *ThreadSafeHeap[T]) TryPeek() (T, bool) {
 	return tsh.heap.Peek(), true
 }
 
+// Clear removes every element from the heap in a thread-safe manner, keeping
+// the allocated capacity for reuse.
+func (tsh *ThreadSafeHeap[T]) Clear() {
+	tsh.mu.Lock()
+	defer tsh.mu.Unlock()
+
+	tsh.heap.Clear()
+	tsh.length.Store(0)
+}
+
 // WithLock provides exclusive access to the underlying heap for batch operations.
 // The provided function is executed while holding the mutex.
 // This is useful for performing multiple operations atomically.

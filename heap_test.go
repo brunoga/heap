@@ -60,6 +60,105 @@ func TestHeap_EmptyPop(t *testing.T) {
 	h.Pop()
 }
 
+func TestHeap_IsEmpty(t *testing.T) {
+	h := NewHeap(func(i, j int) bool { return i < j })
+
+	if !h.IsEmpty() {
+		t.Fatalf("expected a new heap to be empty")
+	}
+
+	h.Push(1)
+	if h.IsEmpty() {
+		t.Fatalf("expected heap not to be empty after a push")
+	}
+
+	h.Pop()
+	if !h.IsEmpty() {
+		t.Fatalf("expected heap to be empty after popping the only element")
+	}
+}
+
+func TestHeap_TryOperations(t *testing.T) {
+	h := NewHeap(func(i, j int) bool { return i < j })
+
+	if val, ok := h.TryPop(); ok {
+		t.Fatalf("expected TryPop to fail on empty heap, got %d", val)
+	}
+	if val, ok := h.TryPeek(); ok {
+		t.Fatalf("expected TryPeek to fail on empty heap, got %d", val)
+	}
+
+	h.Push(5)
+	h.Push(2)
+
+	if val, ok := h.TryPeek(); !ok || val != 2 {
+		t.Fatalf("expected TryPeek to return 2, got %d, %v", val, ok)
+	}
+	if h.Len() != 2 {
+		t.Fatalf("expected TryPeek to leave the heap alone, got length %d", h.Len())
+	}
+
+	if val, ok := h.TryPop(); !ok || val != 2 {
+		t.Fatalf("expected TryPop to return 2, got %d, %v", val, ok)
+	}
+	if val, ok := h.TryPop(); !ok || val != 5 {
+		t.Fatalf("expected TryPop to return 5, got %d, %v", val, ok)
+	}
+	if val, ok := h.TryPop(); ok {
+		t.Fatalf("expected TryPop to fail on drained heap, got %d", val)
+	}
+}
+
+func TestHeap_Clear(t *testing.T) {
+	values := []int{3, 1, 4, 2}
+
+	h := NewHeap(func(i, j *int) bool { return *i < *j })
+	for i := range values {
+		h.Push(&values[i])
+	}
+
+	capBefore := cap(h.data)
+	h.Clear()
+
+	if !h.IsEmpty() {
+		t.Fatalf("expected heap to be empty after Clear, got length %d", h.Len())
+	}
+	if cap(h.data) != capBefore {
+		t.Errorf("expected Clear to keep capacity %d, got %d", capBefore, cap(h.data))
+	}
+	for i, item := range h.data[:capBefore] {
+		if item != nil {
+			t.Errorf("backing array slot %d still references a cleared element", i)
+		}
+	}
+
+	// The heap must still be usable afterwards.
+	h.Push(&values[0])
+	if got, ok := h.TryPeek(); !ok || got != &values[0] {
+		t.Errorf("expected the heap to be reusable after Clear")
+	}
+}
+
+func TestThreadSafeHeap_Clear(t *testing.T) {
+	tsh := NewThreadSafeHeap(func(i, j int) bool { return i < j })
+
+	tsh.Push(3)
+	tsh.Push(1)
+	tsh.Clear()
+
+	if !tsh.IsEmpty() {
+		t.Fatalf("expected heap to be empty after Clear, got length %d", tsh.Len())
+	}
+	if val, ok := tsh.TryPop(); ok {
+		t.Fatalf("expected TryPop to fail after Clear, got %d", val)
+	}
+
+	tsh.Push(7)
+	if tsh.Len() != 1 {
+		t.Errorf("expected length 1 after pushing to a cleared heap, got %d", tsh.Len())
+	}
+}
+
 // A nil lessFunc used to surface as a nil pointer dereference from inside up(),
 // on the first Push rather than at the call site that got it wrong.
 func TestHeap_NilLessFunc(t *testing.T) {

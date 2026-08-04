@@ -83,6 +83,47 @@ func (h *Heap[T]) Len() int {
 	return len(h.data)
 }
 
+// IsEmpty returns true if the heap has no elements.
+// Time complexity: O(1)
+func (h *Heap[T]) IsEmpty() bool {
+	return len(h.data) == 0
+}
+
+// TryPop removes and returns the minimum element (root) from the heap.
+// Returns the element and true if the heap had one, or the zero value and false
+// if it was empty. Use this instead of Pop when the heap may be empty.
+// Time complexity: O(log n)
+func (h *Heap[T]) TryPop() (T, bool) {
+	if len(h.data) == 0 {
+		var zero T
+		return zero, false
+	}
+
+	return h.Pop(), true
+}
+
+// TryPeek returns the minimum element without removing it from the heap.
+// Returns the element and true if the heap had one, or the zero value and false
+// if it was empty. Use this instead of Peek when the heap may be empty.
+// Time complexity: O(1)
+func (h *Heap[T]) TryPeek() (T, bool) {
+	if len(h.data) == 0 {
+		var zero T
+		return zero, false
+	}
+
+	return h.Peek(), true
+}
+
+// Clear removes every element from the heap, keeping the allocated capacity so
+// it can be refilled without reallocating. Elements are zeroed rather than just
+// left behind the new length, so the heap stops referencing them.
+// Time complexity: O(n)
+func (h *Heap[T]) Clear() {
+	clear(h.data)
+	h.data = h.data[:0]
+}
+
 // up restores the heap property by moving element at index i up the tree
 // until the heap property is satisfied. Used after inserting a new element.
 func (h *Heap[T]) up(i int) {
