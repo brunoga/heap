@@ -1,21 +1,27 @@
 package heap
 
-import "sync"
+import (
+	"sync"
+	"sync/atomic"
+)
 
 // ThreadSafeHeap wraps a Heap[T] with a RWMutex to provide thread-safe operations.
 // It maintains the same API as Heap[T] but is safe for concurrent use by multiple goroutines.
 // Uses optimizations for read-heavy workloads.
 type ThreadSafeHeap[T any] struct {
-	mu     sync.RWMutex
-	heap   *Heap[T]
-	length int64 // Cached length for lock-free reads
+	mu   sync.RWMutex
+	heap *Heap[T]
+
+	// length mirrors heap.Len() so that Len and IsEmpty can be served without
+	// taking the lock. It is only written while mu is held, but it is read
+	// without it, so every access has to go through sync/atomic.
+	length atomic.Int64
 }
 
 // NewThreadSafeHeap creates a new thread-safe heap with the given comparison function.
 func NewThreadSafeHeap[T any](lessFunc func(i, j T) bool) *ThreadSafeHeap[T] {
 	return &ThreadSafeHeap[T]{
-		heap:   NewHeap(lessFunc),
-		length: 0,
+		heap: NewHeap(lessFunc),
 	}
 }
 
@@ -23,10 +29,12 @@ func NewThreadSafeHeap[T any](lessFunc func(i, j T) bool) *ThreadSafeHeap[T] {
 // Note: After wrapping, the original heap should not be used directly
 // to avoid race conditions.
 func WrapHeapThreadSafe[T any](h *Heap[T]) *ThreadSafeHeap[T] {
-	return &ThreadSafeHeap[T]{
-		heap:   h,
-		length: int64(h.Len()),
+	tsh := &ThreadSafeHeap[T]{
+		heap: h,
 	}
+	tsh.length.Store(int64(h.Len()))
+
+	return tsh
 }
 
 // Push adds an item to the heap in a thread-safe manner.
@@ -34,7 +42,7 @@ func (tsh *ThreadSafeHeap[T]) Push(item T) {
 	tsh.mu.Lock()
 	defer tsh.mu.Unlock()
 	tsh.heap.Push(item)
-	tsh.length++
+	tsh.length.Store(int64(tsh.heap.Len()))
 }
 
 // Pop removes and returns the minimum element from the heap in a thread-safe manner.
@@ -43,7 +51,7 @@ func (tsh *ThreadSafeHeap[T]) Pop() T {
 	tsh.mu.Lock()
 	defer tsh.mu.Unlock()
 	result := tsh.heap.Pop()
-	tsh.length--
+	tsh.length.Store(int64(tsh.heap.Len()))
 	return result
 }
 
@@ -57,15 +65,19 @@ func (tsh *ThreadSafeHeap[T]) Peek() T {
 
 // Len returns the number of elements in the heap in a thread-safe manner.
 // This uses a cached value for lock-free reads.
+//
+// Because no lock is taken, the result is a snapshot: it is accurate as of some
+// point during the call, but another goroutine may have pushed or popped by the
+// time it is returned. Use TryPop or TryPeek rather than checking Len first and
+// acting on the answer, and use WithLock or WithRLock when several operations
+// have to agree on one view of the heap.
 func (tsh *ThreadSafeHeap[T]) Len() int {
-	// Safe to read int64 atomically on most platforms without explicit atomic operations
-	// for single-word reads. On platforms where this isn't safe, the compiler will
-	// ensure proper synchronization.
-	return int(tsh.length)
+	return int(tsh.length.Load())
 }
 
 // IsEmpty returns true if the heap is empty in a thread-safe manner.
-// This uses the lock-free Len() method.
+// This uses the lock-free Len() method and carries the same caveat: the answer
+// can be stale as soon as it is returned.
 func (tsh *ThreadSafeHeap[T]) IsEmpty() bool {
 	return tsh.Len() == 0
 }
@@ -77,13 +89,13 @@ func (tsh *ThreadSafeHeap[T]) TryPop() (T, bool) {
 	tsh.mu.Lock()
 	defer tsh.mu.Unlock()
 
-	if tsh.length == 0 {
+	if tsh.heap.Len() == 0 {
 		var zero T
 		return zero, false
 	}
 
 	result := tsh.heap.Pop()
-	tsh.length--
+	tsh.length.Store(int64(tsh.heap.Len()))
 	return result, true
 }
 
@@ -94,7 +106,7 @@ func (tsh *ThreadSafeHeap[T]) TryPeek() (T, bool) {
 	tsh.mu.RLock()
 	defer tsh.mu.RUnlock()
 
-	if tsh.length == 0 {
+	if tsh.heap.Len() == 0 {
 		var zero T
 		return zero, false
 	}
@@ -118,7 +130,7 @@ func (tsh *ThreadSafeHeap[T]) WithLock(fn func(*Heap[T])) {
 	defer tsh.mu.Unlock()
 	fn(tsh.heap)
 	// Sync the cached length after the function executes
-	tsh.length = int64(tsh.heap.Len())
+	tsh.length.Store(int64(tsh.heap.Len()))
 }
 
 // WithRLock provides read-only access to the underlying heap.
