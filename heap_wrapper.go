@@ -10,9 +10,20 @@ import (
 //
 // Note: The wrapper still requires type assertions when using heap.Push/heap.Pop
 // from the standard library, but provides a bridge for interoperability.
+//
+// Because heap.Interface requires Push(any) and Pop() any, those two methods
+// shadow the type-safe Push and Pop of the embedded Heap[T]. Push handles this
+// safely and behaves identically either way, but Pop cannot: as a heap.Interface
+// method it has to remove the *last* element rather than the minimum, which is
+// what container/heap expects after it has swapped the minimum into that slot.
+// To remove the minimum, call heap.Pop(hw) or hw.Heap.Pop(); hw.Pop() alone is
+// the low-level hook and returns the wrong element.
 type HeapWrapper[T any] struct {
 	*Heap[T]
 }
+
+// HeapWrapper must satisfy the standard library interface it exists to bridge.
+var _ heap.Interface = (*HeapWrapper[int])(nil)
 
 // NewHeapWrapper creates a new wrapper around a type-safe heap that implements heap.Interface.
 func NewHeapWrapper[T any](lessFunc func(i, j T) bool) *HeapWrapper[T] {
@@ -38,21 +49,32 @@ func (hw *HeapWrapper[T]) Swap(i, j int) {
 	hw.data[i], hw.data[j] = hw.data[j], hw.data[i]
 }
 
-// Push adds x to the heap at the end of the slice.
-// This is the low-level interface method - use heap.Push() for proper heap semantics.
-// This satisfies heap.Interface.
+// Push adds x to the heap, keeping the heap property intact.
+// This satisfies heap.Interface, and it shadows the type-safe Push of the
+// embedded Heap[T], so hw.Push(x) resolves here rather than there.
+//
+// It restores the heap property itself instead of only appending. That keeps a
+// direct hw.Push(x) correct, and costs heap.Push() nothing: the up() pass it
+// runs afterwards stops immediately on a heap that is already valid.
+//
+// Panics if x is not a T.
 func (hw *HeapWrapper[T]) Push(x any) {
 	item, ok := x.(T)
 	if !ok {
 		panic("heap_wrapper: invalid type assertion")
 	}
-	// Just append - heap.Push() will handle the heap property restoration
-	hw.data = append(hw.data, item)
+	hw.Heap.Push(item)
 }
 
 // Pop removes and returns the last element from the slice.
 // This is the low-level interface method - use heap.Pop() for proper heap semantics.
 // This satisfies heap.Interface.
+//
+// It shadows the type-safe Pop of the embedded Heap[T] and does something
+// different: container/heap swaps the minimum into the last slot before calling
+// this, so returning the last element is what the interface requires. Calling
+// hw.Pop() directly returns whatever happens to sit at the end of the heap,
+// which is generally not the minimum. Use heap.Pop(hw) or hw.Heap.Pop().
 func (hw *HeapWrapper[T]) Pop() any {
 	if len(hw.data) == 0 {
 		panic("heap_wrapper: pop from empty heap")
