@@ -60,6 +60,53 @@ func TestHeap_EmptyPop(t *testing.T) {
 	h.Pop()
 }
 
+func TestHeap_NewWithCapacity(t *testing.T) {
+	h := NewHeapWithCapacity(func(i, j int) bool { return i < j }, 16)
+
+	if !h.IsEmpty() {
+		t.Fatalf("expected a new heap to be empty, got length %d", h.Len())
+	}
+	if got := cap(h.data); got < 16 {
+		t.Fatalf("expected capacity of at least 16, got %d", got)
+	}
+
+	// Filling up to the reserved capacity must not reallocate.
+	backing := &h.data[:1][0]
+	for i := range 16 {
+		h.Push(16 - i)
+	}
+	if &h.data[0] != backing {
+		t.Errorf("expected no reallocation while within the reserved capacity")
+	}
+
+	if min := h.Peek(); min != 1 {
+		t.Errorf("expected min 1, got %d", min)
+	}
+
+	t.Run("negative capacity", func(t *testing.T) {
+		defer func() {
+			if r := recover(); r == nil {
+				t.Fatalf("expected panic on negative capacity")
+			}
+		}()
+
+		NewHeapWithCapacity(func(i, j int) bool { return i < j }, -1)
+	})
+
+	t.Run("thread safe variant", func(t *testing.T) {
+		tsh := NewThreadSafeHeapWithCapacity(func(i, j int) bool { return i < j }, 8)
+		tsh.Push(2)
+		tsh.Push(1)
+
+		if got, ok := tsh.TryPeek(); !ok || got != 1 {
+			t.Errorf("expected min 1, got %d, %v", got, ok)
+		}
+		if got := cap(tsh.heap.data); got < 8 {
+			t.Errorf("expected capacity of at least 8, got %d", got)
+		}
+	})
+}
+
 func TestHeap_IsEmpty(t *testing.T) {
 	h := NewHeap(func(i, j int) bool { return i < j })
 

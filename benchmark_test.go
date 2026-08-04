@@ -150,6 +150,27 @@ func BenchmarkThreadSafeHeap_WriteHeavy(b *testing.B) {
 	})
 }
 
+// Filling a heap of known size, growing from empty versus preallocated.
+func BenchmarkHeap_FillGrowing(b *testing.B) {
+	b.ReportAllocs()
+	for b.Loop() {
+		h := NewHeap(func(a, b int) bool { return a < b })
+		for j := range benchmarkSize {
+			h.Push(j)
+		}
+	}
+}
+
+func BenchmarkHeap_FillPreallocated(b *testing.B) {
+	b.ReportAllocs()
+	for b.Loop() {
+		h := NewHeapWithCapacity(func(a, b int) bool { return a < b }, benchmarkSize)
+		for j := range benchmarkSize {
+			h.Push(j)
+		}
+	}
+}
+
 // Memory allocation benchmarks
 func BenchmarkMemory_Heap(b *testing.B) {
 	b.ReportAllocs()
